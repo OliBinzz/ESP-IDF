@@ -1,0 +1,303 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MQ-2 Gas Monitoring System</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            background: #f1f5f9;
+            color: #1e293b;
+            padding: 30px;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: auto;
+        }
+
+        header {
+            margin-bottom: 30px;
+        }
+
+        header h1 {
+            font-size: 28px;
+            margin-bottom: 8px;
+        }
+
+        header p {
+            color: #64748b;
+        }
+
+        .status {
+            display: inline-block;
+            margin-top: 15px;
+            padding: 8px 14px;
+            border-radius: 20px;
+            background: #fee2e2;
+            color: #b91c1c;
+            font-size: 14px;
+        }
+
+        .status.connected {
+            background: #dcfce7;
+            color: #15803d;
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+            margin-bottom: 25px;
+        }
+
+        .card {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+
+        .card h3 {
+            color: #64748b;
+            font-size: 15px;
+            margin-bottom: 15px;
+        }
+
+        .value {
+            font-size: 38px;
+            font-weight: bold;
+        }
+
+        .unit {
+            font-size: 15px;
+            color: #64748b;
+        }
+
+        .chart-container {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+
+        .chart-container h2 {
+            font-size: 19px;
+            margin-bottom: 20px;
+        }
+
+        canvas {
+            width: 100%;
+            height: 280px;
+            display: block;
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 25px;
+            color: #64748b;
+            font-size: 13px;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 15px;
+            }
+
+            .cards {
+                grid-template-columns: 1fr;
+            }
+
+            .value {
+                font-size: 32px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+
+        <header>
+            <h1>MQ-2 Gas Monitoring System</h1>
+            <p>ESP32-Based Wireless Gas Sensor Monitoring</p>
+
+            <div id="connectionStatus" class="status">
+                Disconnected
+            </div>
+        </header>
+
+        <section class="cards">
+
+            <div class="card">
+                <h3>MQ-2 ADC Reading</h3>
+                <div class="value" id="adcValue">---</div>
+                <span class="unit">Raw ADC Value (0–4095)</span>
+            </div>
+
+            <div class="card">
+                <h3>Last Sensor Update</h3>
+                <div class="value" id="lastUpdate"
+                     style="font-size: 24px;">---</div>
+                <span class="unit">Local time</span>
+            </div>
+
+        </section>
+
+        <section class="chart-container">
+            <h2>Gas Sensor Reading History</h2>
+            <canvas id="sensorChart"></canvas>
+        </section>
+
+        <div class="footer">
+            <p>MQ-2 Gas Monitoring System | Powered by ESP32 and ESP-IDF</p>
+        </div>
+
+    </div>
+
+    <script>
+        const adcDisplay = document.getElementById("adcValue");
+        const updateDisplay = document.getElementById("lastUpdate");
+        const statusDisplay =
+            document.getElementById("connectionStatus");
+
+        const canvas = document.getElementById("sensorChart");
+        const ctx = canvas.getContext("2d");
+
+        let readings = [];
+        const MAX_READINGS = 30;
+
+        function drawChart() {
+            const width = canvas.clientWidth;
+            const height = canvas.clientHeight;
+            const dpr = window.devicePixelRatio || 1;
+
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, width, height);
+
+            if (readings.length === 0) {
+                ctx.fillStyle = "#64748b";
+                ctx.font = "14px Arial";
+                ctx.fillText(
+                    "Waiting for sensor readings...",
+                    15, 30
+                );
+                return;
+            }
+
+            const padding = 35;
+            const chartWidth = width - padding * 2;
+            const chartHeight = height - padding * 2;
+
+            const minValue = Math.min(...readings);
+            const maxValue = Math.max(...readings);
+            const range = Math.max(maxValue - minValue, 100);
+
+            // Draw grid
+            ctx.strokeStyle = "#e2e8f0";
+            ctx.lineWidth = 1;
+
+            for (let i = 0; i <= 4; i++) {
+                const y = padding + (chartHeight / 4) * i;
+
+                ctx.beginPath();
+                ctx.moveTo(padding, y);
+                ctx.lineTo(width - padding, y);
+                ctx.stroke();
+            }
+
+            // Draw sensor readings
+            ctx.beginPath();
+            ctx.strokeStyle = "#2563eb";
+            ctx.lineWidth = 2.5;
+
+            readings.forEach((value, index) => {
+                const x = padding +
+                    (index / Math.max(readings.length - 1, 1))
+                    * chartWidth;
+
+                const y = padding + chartHeight -
+                    ((value - minValue) / range) * chartHeight;
+
+                if (index === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            });
+
+            ctx.stroke();
+
+            // Draw labels
+            ctx.fillStyle = "#64748b";
+            ctx.font = "12px Arial";
+            ctx.fillText(maxValue.toString(), 5, padding + 5);
+            ctx.fillText(minValue.toString(), 5,
+                         height - padding + 5);
+        }
+
+        async function getSensorData() {
+            try {
+                const response = await fetch("/sensor", {
+                    cache: "no-store"
+                });
+
+                if (!response.ok) {
+                    throw new Error("Sensor request failed");
+                }
+
+                const data = await response.json();
+
+                if (!Number.isInteger(data.adc) ||
+                    data.adc < 0 || data.adc > 4095) {
+                    throw new Error("Invalid ADC reading");
+                }
+
+                // Update ADC display
+                adcDisplay.textContent = data.adc;
+
+                // Update time
+                updateDisplay.textContent =
+                    new Date().toLocaleTimeString();
+
+                // Update connection status
+                statusDisplay.textContent = "Connected";
+                statusDisplay.classList.add("connected");
+
+                // Store reading for chart
+                readings.push(data.adc);
+
+                if (readings.length > MAX_READINGS) {
+                    readings.shift();
+                }
+
+                drawChart();
+
+            } catch (error) {
+                statusDisplay.textContent = "Disconnected";
+                statusDisplay.classList.remove("connected");
+            }
+        }
+
+        // Retrieve sensor readings every second
+        getSensorData();
+        setInterval(getSensorData, 1000);
+
+        window.addEventListener("resize", drawChart);
+    </script>
+
+</body>
+</html>
